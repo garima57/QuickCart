@@ -1,0 +1,109 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f5f7fb" />
+  <title>QuickCart | Live grocery delivery</title>
+  <link rel="preconnect" href="https://unpkg.com" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <link rel="stylesheet" href="/static/styles.css?v=7" />
+</head>
+<body>
+  <header class="app-header">
+    <a class="brand" href="#" aria-label="QuickCart home"><span class="brand-mark">Q</span><span>quickcart<span class="brand-dot">.</span><small>10-minute grocery</small></span></a>
+    <div class="header-live"><span class="pulse-dot"></span><span class="badge live-pill" id="ws-status">Connecting</span><span id="rain-banner" class="badge rain-pill hidden">Rain demo active · demand surge</span></div>
+    <div class="telemetry-strip" aria-label="Live system metrics">
+      <div class="metric-chip"><span class="lbl">Simulator / stream</span><strong id="m-eps">0 / 0</strong><small>events / sec</small></div>
+      <div class="metric-chip"><span class="lbl">Consumer lag</span><strong id="m-lag">0</strong><small>events</small></div>
+      <div class="metric-chip"><span class="lbl">End-to-end p95</span><strong id="m-e2e">-- ms</strong><small>target &lt; 3 sec</small></div>
+      <div class="metric-chip"><span class="lbl">AI scoring p95</span><strong id="m-ai">-- ms</strong><small>target &lt; 500 ms</small></div>
+      <div class="metric-chip"><span class="lbl">Workers / brokers</span><strong id="m-infra">0W / 0B</strong><small>live services</small></div>
+    </div>
+    <div class="demo-actions">
+      <button id="btn-rain" class="btn btn-outline">Start rain demo</button>
+      <button id="btn-burst" class="btn btn-outline">5k/s burst</button>
+      <button id="btn-sla-test" class="btn btn-quiet">Inject SLA alert</button>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <aside class="side-rail" aria-label="QuickCart sections">
+      <div class="rail-label">WORKSPACE</div>
+      <button class="tab active" data-tab="customer"><span class="nav-icon">01</span><span>Customer</span></button>
+      <button class="tab" data-tab="ops"><span class="nav-icon">02</span><span>Store operations</span></button>
+      <button class="tab" data-tab="analytics"><span class="nav-icon">03</span><span>Analytics</span></button>
+      <button class="tab" data-tab="saarthi"><span class="nav-icon">04</span><span>Saarthi Beacon</span></button>
+      <div class="rail-foot"><span class="pulse-dot"></span> Pipeline live</div>
+    </aside>
+
+    <main class="main-content">
+      <section id="tab-customer" class="tab-panel active">
+        <div class="page-heading">
+          <div><div class="eyebrow">NAVI MUMBAI · QUICK DELIVERY</div><h1>Good groceries, right on time.</h1><p>Choose a delivery area, build a basket, and watch live stock-aware routing.</p></div>
+          <div class="heading-stat"><span>Delivery promise</span><strong>10 <small>min</small></strong><span class="stat-live"><i></i> Live ETA at checkout</span></div>
+        </div>
+
+        <section class="location-card card" aria-labelledby="location-title">
+          <div class="location-intro"><div class="section-icon">⌖</div><div><h2 id="location-title">Where should we deliver?</h2><p>Search an address or select a demo zone. Search runs only when you press the button.</p></div></div>
+          <div class="location-controls">
+            <label class="sr-only" for="address-query">Search an address in Navi Mumbai</label>
+            <div class="address-search"><span class="search-icon">⌕</span><input id="address-query" type="search" placeholder="Search a place in Navi Mumbai" autocomplete="off" /><button id="btn-address-search" class="btn btn-primary">Find address</button></div>
+            <div class="quick-zone"><label for="zone-select">Demo zone</label><select id="zone-select">
+              <option value="19.077,72.998">Vashi Sector 17</option>
+              <option value="19.0627,73.0092">Sanpada / Juinagar</option>
+              <option value="19.0362,73.0224">Nerul Central</option>
+              <option value="19.0471,73.0694">Kharghar</option>
+            </select></div>
+          </div>
+          <div id="address-status" class="address-status" role="status"></div>
+          <div id="address-results" class="address-results hidden" aria-live="polite"></div>
+          <div class="location-foot"><span class="location-pin">●</span><span id="nearest-store-label">Finding nearest dark store…</span><span class="zone-id"><span>H3 zone</span><code id="customer-zone">loading</code><small id="zone-resolution">resolution 8</small></span></div>
+        </section>
+
+        <div class="customer-layout">
+          <section class="catalogue-pane card">
+            <div class="pane-head catalogue-head"><div><div class="eyebrow">FRESH PICKS</div><h2>Shop the catalogue</h2><p class="sub">Live inventory from the closest store</p></div><span class="catalogue-count">2,000 products</span></div>
+            <div class="search-row"><label class="catalogue-search"><span>⌕</span><input id="search-input" type="search" placeholder="Search tea, bread, snacks…" /></label><label class="sr-only" for="dept-select">Filter by department</label><select id="dept-select"><option value="">All departments</option></select><button id="btn-quick-rain-cart" class="btn btn-soft">Build chai basket</button></div>
+            <div id="catalogue-grid" class="product-grid"></div>
+          </section>
+
+          <aside class="checkout-pane">
+            <section class="card checkout-card"><div class="pane-head"><div><div class="eyebrow">YOUR ORDER</div><h2>Basket & live ETA</h2></div><span class="basket-icon">▣</span></div>
+              <div id="cart-items" class="cart-list"><p class="muted empty-note">Your basket is empty. Add something to see your live ETA.</p></div>
+              <div id="recs-box" class="recs-box hidden"><div class="recs-title">Often bought together</div><div id="recs-list" class="recs-list"></div></div>
+              <div id="eta-box" class="eta-box hidden"><div class="eta-main"><div><span class="lbl">Predicted delivery</span><div class="eta-val" id="eta-mins">-- min</div></div><div class="eta-meta"><div>Store <strong id="eta-store">--</strong></div><div>Rider <strong id="eta-rider">--</strong> · <span id="eta-rdist">--</span> km</div><div>Model time <strong id="eta-aims">--</strong> ms</div></div></div><div id="reroute-banner" class="reroute-banner hidden"></div></div>
+              <div class="cart-footer"><div class="total-row"><span>Basket total</span><strong id="cart-total">₹0.00</strong></div><button id="btn-place-order" class="btn btn-primary full" disabled>Place order <span>→</span></button><small class="checkout-note">Stock is checked again when your order is placed.</small></div>
+            </section>
+            <section class="card map-card"><div class="pane-head"><div><div class="eyebrow">LIVE LOCATION</div><h2>Stores & H3 delivery zones</h2></div><span class="map-live"><i></i> Map live</span></div><div id="navi-map" class="map-canvas" role="application" aria-label="OpenStreetMap with store and H3 zone locations"></div><div class="map-legend"><span><i class="legend-dot store"></i> Store</span><span><i class="legend-dot rider"></i> Available rider</span><span><i class="legend-dot cust"></i> Delivery point</span><span><i class="legend-hex"></i> H3 cell</span></div><div id="live-order-tracker" class="tracker-box"><p class="muted">Place an order to see its store, rider, and tracking status here.</p></div><p class="map-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. H3 cells are computed by QuickCart.</p></section>
+          </aside>
+        </div>
+      </section>
+
+      <section id="tab-ops" class="tab-panel">
+        <div class="page-heading"><div><div class="eyebrow">LIVE FULFILLMENT</div><h1>Store operations</h1><p>Inventory health, SLA timers, and AI restock recommendations.</p></div><button id="btn-restock-all" class="btn btn-primary">Restock critical SKUs</button></div>
+        <div class="ops-top-grid"><section class="card"><div class="pane-head"><div><div class="eyebrow">20 DARK STORES</div><h2>Inventory health</h2></div><span class="sub">Live Redis state · 5-minute funnel</span></div><div id="store-heatmap" class="heatmap-grid"></div></section><section class="card"><div class="pane-head"><div><div class="eyebrow">ACTION NEEDED</div><h2>Live alerts</h2></div><span class="sub" id="alerts-count">0 alerts</span></div><div id="alerts-feed" class="alerts-feed"></div></section></div>
+        <div class="ops-bottom-grid mt"><section class="card"><div class="pane-head"><div><div class="eyebrow">10-MINUTE SERVICE LEVEL</div><h2>Active order timers</h2></div></div><div class="table-wrap"><table><thead><tr><th>Order</th><th>Store</th><th>Status</th><th>Elapsed</th><th>Time left</th></tr></thead><tbody id="sla-tbody"></tbody></table></div></section><section class="card"><div class="pane-head"><div><div class="eyebrow">NEXT 4 HOURS</div><h2>AI restock list</h2></div></div><div class="table-wrap"><table><thead><tr><th>Store</th><th>Product</th><th>Stock</th><th>Forecast</th><th>Restock</th><th>Urgency</th><th>Action</th></tr></thead><tbody id="restock-tbody"></tbody></table></div></section></div>
+      </section>
+
+      <section id="tab-analytics" class="tab-panel">
+        <div class="page-heading"><div><div class="eyebrow">BRONZE → SILVER → GOLD</div><h1>Performance at a glance</h1><p>Historical and live orders. Delivery times are model estimates; stock pressure is a net sales/restock proxy.</p></div></div>
+        <div class="kpi-row" id="gold-kpis"></div><div class="ops-top-grid mt"><section class="card"><div class="eyebrow">ORDER PATTERN</div><h2>Orders & revenue by hour</h2><div id="hourly-chart" class="chart-box"></div></section><section class="card"><div class="eyebrow">DATA QUALITY</div><h2>Pipeline audit</h2><pre id="dq-json" class="code-box">Loading…</pre></section></div><section class="card mt"><div class="pane-head"><div><div class="eyebrow">STORE COMPARISON</div><h2>Daily store performance</h2></div></div><div class="table-wrap"><table><thead><tr><th>Store</th><th>Orders</th><th>Delivered</th><th>Cancelled</th><th>Revenue (₹)</th><th>SLA %</th><th>Modeled ETA</th><th>Uncovered pressure</th></tr></thead><tbody id="gold-store-tbody"></tbody></table></div></section>
+      </section>
+
+      <section id="tab-saarthi" class="tab-panel">
+        <div class="page-heading"><div><div class="eyebrow">QUICKCART TELEMETRY</div><h1>Saarthi Beacon</h1><p>Send this app's live pipeline metrics to your Saarthi hackathon page every 10 seconds.</p></div></div>
+        <section class="card saarthi-card"><div class="saarthi-card-head"><div><div class="eyebrow">TEAM BEACON CONNECTION</div><h2>Connect your beacon key</h2><p>Enter the key from Saarthi. It stays in server memory and is cleared when the app restarts. It is not saved to a file or browser storage.</p></div><span id="saarthi-connection" class="saarthi-state">Not connected</span></div>
+          <form id="saarthi-form" class="saarthi-form"><label for="saarthi-beacon-key">Beacon key</label><div class="saarthi-key-row"><input id="saarthi-beacon-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="Paste your Saarthi beacon key" required /><button id="saarthi-start" class="btn btn-primary" type="submit">Connect and send</button><button id="saarthi-stop" class="btn btn-quiet" type="button" disabled>Stop sending</button></div><p class="saarthi-hint">Sends immediately after connecting, then every 10 seconds. QuickCart sends hack 1, team 3, and the live metrics shown below.</p></form>
+        </section>
+        <section class="card saarthi-preview-card"><div class="pane-head"><div><div class="eyebrow">LATEST METRICS</div><h2>Values sent to Saarthi</h2></div><span id="saarthi-last-sent" class="sub">Waiting for connection</span></div><div class="saarthi-metrics"><div><span>Simulator / Kafka events/s</span><strong id="sb-eps">0</strong></div><div><span>Stream events/s</span><strong id="sb-stream">0</strong></div><div><span>Partitions</span><strong id="sb-partitions">0</strong></div><div><span>Consumer lag</span><strong id="sb-lag">0</strong></div><div><span>Redis writes/s (estimate)</span><strong id="sb-writes">0</strong></div><div><span>AI scored/s</span><strong id="sb-ai-rate">0</strong></div><div><span>AI p95</span><strong id="sb-ai-p95">0 ms</strong></div><div><span>End-to-end p95</span><strong id="sb-e2e">0 ms</strong></div><div><span>WebSocket clients</span><strong id="sb-clients">0</strong></div><div><span>Gold rows</span><strong id="sb-gold">0</strong></div><div><span>Data checks passed</span><strong id="sb-dq">0</strong></div><div><span>Produced / processed</span><strong id="sb-totals">0 / 0</strong></div></div><details class="saarthi-payload"><summary>View payload (beacon key is hidden)</summary><pre id="saarthi-payload-json">Waiting for live telemetry...</pre></details></section>
+        <p id="saarthi-message" class="saarthi-message" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+  </div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/static/app.js?v=12"></script>
+</body>
+</html>
+
+

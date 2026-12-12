@@ -1,0 +1,36 @@
+{
+  "requirements": {
+    "store_count_20": true,
+    "stores_have_coordinates": true,
+    "stores_have_positive_capacity": true,
+    "catalogue_exactly_2000": true,
+    "order_history_60_days": true,
+    "weather_and_festival_flags_present": true,
+    "all_order_skus_in_catalogue": true,
+    "all_inventory_skus_in_catalogue": true,
+    "all_inventory_stores_valid": true,
+    "inventory_event_reasons_valid": true,
+    "sale_and_damage_negative": true,
+    "restock_and_return_positive": true,
+    "order_flags_not_null": true
+  },
+  "all_passed": true,
+  "row_counts": {
+    "stores_reference.csv": 20,
+    "product_catalogue.csv": 2000,
+    "order_event.csv": 18743,
+    "order_items.csv": 130848,
+    "weather_daily.csv": 1200,
+    "festival_calendar.csv": 60,
+    "inventory_event.csv": 127872,
+    "rider_location.csv": 3000,
+    "aisles.csv": 134,
+    "departments.csv": 21
+  },
+  "order_date_start": "2026-10-14",
+  "order_date_end": "2026-12-12",
+  "orders": 18743,
+  "order_items": 130848,
+  "inventory_events": 127872,
+  "rider_pings": 3000
+}

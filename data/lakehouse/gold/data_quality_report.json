@@ -1,0 +1,12 @@
+{
+  "bronze_orders": 219938,
+  "silver_orders": 149793,
+  "dedup_dropped_orders": 70145,
+  "bronze_inventory_events": 678108,
+  "silver_inventory_events": 677924,
+  "dedup_dropped_inventory_events": 184,
+  "gold_store_hourly_rows": 6107,
+  "gold_stockout_rows": 1100,
+  "gold_sla_rows": 692,
+  "engine": "pandas-local-fallback"
+}
