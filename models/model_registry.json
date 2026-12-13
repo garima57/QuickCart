@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "models": {
+    "eta": [
+      {
+        "version": "sha256-193176e80ea3b16c",
+        "artifact": "eta_model.joblib",
+        "artifact_sha256": "193176e80ea3b16c46efd5a25d1b6a4c9fb0a295969b4232f67eecf754ea83c9",
+        "registered_at": "2026-12-13T07:21:56+00:00",
+        "training_data_sha256": {
+          "raw\\order_event.csv": "e3731bc6297a492d4613734ba746541f89d185f337011d9cba54e1067eaf9af7",
+          "raw\\stores_reference.csv": "f38b7aa3bc2ce08fb3272925f577ed67c81b708308d1b7da3a76d4cc2320c135"
+        },
+        "metrics": {
+          "mae_sec": 16.43,
+          "r2": 0.9719
+        }
+      }
+    ],
+    "demand": [
+      {
+        "version": "sha256-5f8888cbc22670e7",
+        "artifact": "demand_model.joblib",
+        "artifact_sha256": "5f8888cbc22670e75a2f69108e5ada8f3d382a8bd849cec32f4d019c2a46aafa",
+        "registered_at": "2026-12-13T07:21:56+00:00",
+        "training_data_sha256": {
+          "raw\\order_event.csv": "e3731bc6297a492d4613734ba746541f89d185f337011d9cba54e1067eaf9af7",
+          "raw\\order_items.csv": "8ad148683e248e76b2d29402b2526667b35838911c7e510e9d2744ce367d7b05",
+          "raw\\product_catalogue.csv": "ac95b79b42182e3dda826233d0f14b1003c57f7ad211a7dd6860fae68a1ec4b8"
+        },
+        "metrics": {
+          "mae_units": 0.032
+        }
+      }
+    ]
+  }
+}

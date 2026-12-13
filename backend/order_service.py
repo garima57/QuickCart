@@ -20,8 +20,8 @@ import orjson
 import pandas as pd
 import redis
 import redis.asyncio as aioredis
-from confluent_kafka import Producer
-from confluent_kafka.admin import AdminClient
+from confluent_kafka import Producer, TopicPartition
+from confluent_kafka.admin import AdminClient, OffsetSpec
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -167,6 +167,7 @@ def _percentile(values: list[float], p: float) -> float:
 
 
 _BROKER_CACHE: dict[str, Any] = {"checked_at": 0.0, "brokers": [], "topic_partitions": {}}
+_KAFKA_RATE_SAMPLE_INTERVAL_SEC = 5.0
 _SAARTHI_URL = "https://cdefohsbowuuafbohiyc.supabase.co/functions/v1/coding-grader"
 _SAARTHI_PUBLISHABLE_KEY = "sb_publishable_RxOKU9t5jG9o3rRtkCRcAw_cbHu76vP"
 _saarthi_beacon_key: str | None = None
@@ -175,6 +176,25 @@ _saarthi_beacon_task: asyncio.Task | None = None
 _saarthi_beacon_status: dict[str, Any] = {
     "active": False, "last_sent_at": None, "last_result": "Not connected"
 }
+
+
+def _kafka_records_per_second(
+    previous: dict[tuple[str, int], int] | None,
+    current: dict[tuple[str, int], int],
+    elapsed_seconds: float,
+) -> float:
+    if previous is None or elapsed_seconds <= 0:
+        return 0.0
+    records = sum(
+        max(0, current[key] - previous_offset)
+        for key, previous_offset in previous.items()
+        if key in current
+    )
+    return round(records / elapsed_seconds, 1)
+
+
+def _active_worker_lag(worker_lag: dict[str, str], active_worker_ids: set[str]) -> int:
+    return sum(max(0, int(worker_lag.get(worker_id, 0))) for worker_id in active_worker_ids)
 
 
 def _get_kafka_brokers() -> list[dict[str, Any]]:
@@ -197,6 +217,52 @@ def _get_kafka_brokers() -> list[dict[str, Any]]:
             _BROKER_CACHE["topic_partitions"] = {}
         _BROKER_CACHE["checked_at"] = now
     return list(_BROKER_CACHE["brokers"])
+
+
+def _read_kafka_offsets() -> dict[tuple[str, int], int]:
+    admin = AdminClient({"bootstrap.servers": KAFKA_BOOTSTRAP_SERVERS})
+    metadata = admin.list_topics(timeout=3.0)
+    requested_offsets = {
+        TopicPartition(topic_name, partition_id): OffsetSpec.latest()
+        for topic_name in ALL_TOPICS
+        if (topic := metadata.topics.get(topic_name)) is not None and topic.error is None
+        for partition_id in topic.partitions
+    }
+    if not requested_offsets:
+        raise RuntimeError("Kafka returned no event-topic partitions")
+
+    futures = admin.list_offsets(requested_offsets, request_timeout=3.0)
+    return {
+        (partition.topic, partition.partition): int(future.result(timeout=4.0).offset)
+        for partition, future in futures.items()
+    }
+
+
+async def _kafka_rate_sampler() -> None:
+    previous_offsets: dict[tuple[str, int], int] | None = None
+    previous_sampled_at: float | None = None
+    while True:
+        try:
+            current_offsets = await asyncio.to_thread(_read_kafka_offsets)
+        except Exception as exc:
+            logger.warning("Kafka throughput sample unavailable (%s)", type(exc).__name__)
+            state.redis.set("metrics:kafka_eps_status", "unavailable")
+        else:
+            sampled_at = time.monotonic()
+            if previous_offsets is None or previous_sampled_at is None:
+                kafka_eps = 0.0
+                status = "warming"
+            else:
+                kafka_eps = _kafka_records_per_second(
+                    previous_offsets, current_offsets, sampled_at - previous_sampled_at
+                )
+                status = "ready"
+            state.redis.set("metrics:kafka_eps", f"{kafka_eps:.1f}")
+            state.redis.set("metrics:kafka_eps_status", status)
+            state.redis.set("metrics:kafka_eps_sampled_at_ms", str(int(time.time() * 1000)))
+            previous_offsets = current_offsets
+            previous_sampled_at = sampled_at
+        await asyncio.sleep(_KAFKA_RATE_SAMPLE_INTERVAL_SEC)
 
 
 def _compute_telemetry() -> dict[str, Any]:
@@ -234,12 +300,20 @@ def _compute_telemetry() -> dict[str, Any]:
     ai_now = int(time.time())
     ai_recent = r.mget([f"metrics:ai_scored:{sec}" for sec in range(ai_now - 9, ai_now + 1)])
     ai_scored_ps = round(sum(int(value or 0) for value in ai_recent) / 10.0, 2)
+    kafka_eps = float(r.get("metrics:kafka_eps") or 0.0)
+    kafka_eps_status = r.get("metrics:kafka_eps_status") or "warming"
+    worker_lag_map = r.hgetall("metrics:worker_lag")
+    total_consumer_lag = _active_worker_lag(
+        worker_lag_map, {worker["worker_id"] for worker in active_workers}
+    )
 
     return {
         "timestamp_ms": now_ms,
         "produced_total": int(r.get("metrics:produced_total") or 0),
         "consumed_total": int(r.get("metrics:consumed_total") or 0),
         "simulator_eps": round(sim_eps, 1),
+        "kafka_eps": round(kafka_eps, 1),
+        "kafka_eps_status": kafka_eps_status,
         "stream_worker_eps": total_worker_eps,
         "hot_store_writes_ps": hot_writes_ps,
         "ai_scored_ps": ai_scored_ps,
@@ -247,7 +321,7 @@ def _compute_telemetry() -> dict[str, Any]:
         "ws_clients": len(state.ws_manager.clients),
         "gold_rows": gold_rows,
         "dq_checks": dq_checks,
-        "consumer_lag": int(r.get("metrics:consumer_lag") or 0),
+        "consumer_lag": total_consumer_lag,
         "e2e_p50_ms": _percentile(e2e_vals, 50),
         "e2e_p95_ms": _percentile(e2e_vals, 95),
         "e2e_sample_count": len(e2e_vals),
@@ -467,10 +541,14 @@ async def lifespan(_app: FastAPI):
     state.load_assets()
     # Latency percentiles are session metrics; discard samples from an earlier process.
     state.redis.delete("metrics:e2e_latencies", "metrics:ai_latencies")
+    state.redis.set("metrics:kafka_eps", "0")
+    state.redis.set("metrics:kafka_eps_status", "warming")
+    state.redis.set("metrics:kafka_eps_sampled_at_ms", "0")
     state.aredis = aioredis.from_url(REDIS_URL, decode_responses=True)
     state._bg_tasks = [
         asyncio.create_task(_redis_pubsub_listener()),
         asyncio.create_task(_telemetry_broadcaster()),
+        asyncio.create_task(_kafka_rate_sampler()),
     ]
     yield
     global _saarthi_beacon_active, _saarthi_beacon_key, _saarthi_beacon_task
@@ -1034,7 +1112,11 @@ def _beacon_metrics(snapshot: dict[str, Any]) -> dict[str, Any]:
     simulator_rate = round(float(snapshot.get("simulator_eps", 0)))
     return {
         "sim_eps": simulator_rate,
-        "kafka_eps": simulator_rate,
+        "kafka_eps": (
+            round(float(snapshot.get("kafka_eps", 0)))
+            if snapshot.get("kafka_eps_status") == "ready"
+            else 0
+        ),
         "partitions": int(topics.get(TOPIC_ORDER_EVENTS, 0)),
         "stream_eps": round(float(snapshot.get("stream_worker_eps", 0))),
         "lag": int(snapshot.get("consumer_lag", 0)),

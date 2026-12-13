@@ -145,6 +145,7 @@ class StreamETLWorker:
         try:
             assigned = self.consumer.assignment()
             if not assigned:
+                self.redis.hset("metrics:worker_lag", self.worker_id, "0")
                 return
             committed = self.consumer.committed(assigned, timeout=2.0)
             total_lag = 0
@@ -154,9 +155,9 @@ class StreamETLWorker:
                 low, high = self.consumer.get_watermark_offsets(tp, timeout=1.0, cached=False)
                 if high > tp.offset:
                     total_lag += high - tp.offset
-            self.redis.set("metrics:consumer_lag", str(total_lag))
-        except Exception:
-            pass
+            self.redis.hset("metrics:worker_lag", self.worker_id, str(total_lag))
+        except Exception as exc:
+            logger.warning("Consumer lag sample failed (%s)", type(exc).__name__)
 
     def process_batch(self, messages: list) -> int:
         """Process a micro-batch of Kafka messages atomically via Redis pipelining."""
@@ -341,6 +342,11 @@ class StreamETLWorker:
                         self.redis.hset("metrics:worker_eps", self.worker_id, f"{eps:.1f}")
                         write_eps = self.write_window_count / (now - self.last_stat_ts)
                         self.redis.hset("metrics:worker_hot_writes_eps", self.worker_id, f"{write_eps:.1f}")
+                        self.redis.hset(
+                            "metrics:worker_heartbeats",
+                            self.worker_id,
+                            str(int(time.time() * 1000)),
+                        )
                     except Exception:
                         pass
                     self.window_count = 0

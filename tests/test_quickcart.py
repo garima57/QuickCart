@@ -11,6 +11,45 @@ import redis
 
 from backend.config import GOLD_DIR, MODELS_DIR, REDIS_URL
 from backend.geo import haversine_km, latlon_to_h3
+from backend.order_service import _active_worker_lag, _kafka_records_per_second
+from backend.train_models import register_model_version
+
+
+def test_model_registry_versions_artifact_by_content_hash(tmp_path):
+    artifact = tmp_path / "model.joblib"
+    training_data = tmp_path / "training.csv"
+    registry = tmp_path / "registry.json"
+    artifact.write_bytes(b"model artifact")
+    training_data.write_bytes(b"training data")
+
+    first_version = register_model_version(
+        "eta", artifact, [training_data], {"mae_sec": 12.5}, registry
+    )
+    second_version = register_model_version(
+        "eta", artifact, [training_data], {"mae_sec": 12.5}, registry
+    )
+    recorded = json.loads(registry.read_text(encoding="utf-8"))
+
+    assert first_version == second_version
+    assert first_version.startswith("sha256-")
+    assert len(recorded["models"]["eta"]) == 1
+    assert recorded["models"]["eta"][0]["training_data_sha256"]["training.csv"]
+
+
+def test_kafka_rate_uses_offset_deltas():
+    previous = {("orders", 0): 100, ("inventory", 0): 50}
+    current = {("orders", 0): 130, ("inventory", 0): 70, ("orders", 1): 500}
+
+    assert _kafka_records_per_second(previous, current, 2.0) == 25.0
+    assert _kafka_records_per_second(None, current, 2.0) == 0.0
+    assert _kafka_records_per_second(previous, current, 0.0) == 0.0
+    assert _kafka_records_per_second(current, previous, 2.0) == 0.0
+
+
+def test_consumer_lag_sums_only_active_worker_assignments():
+    worker_lag = {"worker-1": "4", "worker-2": "6", "stale-worker": "99"}
+
+    assert _active_worker_lag(worker_lag, {"worker-1", "worker-2"}) == 10
 
 
 def test_haversine_and_h3():

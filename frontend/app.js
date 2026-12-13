@@ -554,7 +554,7 @@ function renderSaarthiPreview(t) {
   const partitions = Number((t.kafka_topic_partitions || {}).order_events || 0);
   const metrics = {
     sim_eps: Math.round(t.simulator_eps || 0),
-    kafka_eps: Math.round(t.simulator_eps || 0),
+    kafka_eps: Math.round(t.kafka_eps || 0),
     partitions,
     stream_eps: Math.round(t.stream_worker_eps || 0),
     lag: Number(t.consumer_lag || 0),
@@ -568,8 +568,10 @@ function renderSaarthiPreview(t) {
     produced_total: Number(t.produced_total || 0),
     processed_total: Number(t.consumed_total || 0),
   };
+  const kafkaRateReady = t.kafka_eps_status === "ready";
   const display = {
-    "sb-eps": metrics.sim_eps.toLocaleString(), "sb-stream": metrics.stream_eps.toLocaleString(),
+    "sb-eps": `${metrics.sim_eps.toLocaleString()} / ${kafkaRateReady ? metrics.kafka_eps.toLocaleString() : "--"}`,
+    "sb-stream": metrics.stream_eps.toLocaleString(),
     "sb-partitions": metrics.partitions.toLocaleString(), "sb-lag": metrics.lag.toLocaleString(),
     "sb-writes": metrics.hot_writes_ps.toLocaleString(), "sb-ai-rate": metrics.ai_scored_ps.toLocaleString(),
     "sb-ai-p95": `${metrics.ai_p95_ms} ms`, "sb-e2e": `${metrics.e2e_p95_ms} ms`,

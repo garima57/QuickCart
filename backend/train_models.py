@@ -7,9 +7,13 @@
 from __future__ import annotations
 
 import csv
+import argparse
+import hashlib
 import json
 import logging
 from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
 
 import joblib
 import numpy as np
@@ -19,11 +23,78 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.model_selection import train_test_split
 
-from backend.config import MODELS_DIR, RAW_DIR, REDIS_URL
+from backend.config import BASE_DIR, MODELS_DIR, RAW_DIR, REDIS_URL
 from backend.geo import haversine_km
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [train-models] %(message)s")
 logger = logging.getLogger(__name__)
+
+
+def register_model_version(
+    model_name: str,
+    artifact_path: Path,
+    training_data: list[Path],
+    metrics: dict[str, float],
+    registry_path: Path | None = None,
+) -> str:
+    """Record an immutable content-hash version and its training provenance."""
+    registry_path = registry_path or MODELS_DIR / "model_registry.json"
+    artifact_hash = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+    data_hashes = {
+        str(path.resolve().relative_to(BASE_DIR.resolve()))
+        if path.resolve().is_relative_to(BASE_DIR.resolve())
+        else path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in training_data
+    }
+    version = f"sha256-{artifact_hash[:16]}"
+    registry = {"schema_version": 1, "models": {}}
+    if registry_path.exists():
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        if registry.get("schema_version") != 1 or not isinstance(registry.get("models"), dict):
+            raise ValueError(f"Unsupported model registry format: {registry_path}")
+
+    versions = registry["models"].setdefault(model_name, [])
+    if not any(item.get("version") == version for item in versions):
+        versions.append(
+            {
+                "version": version,
+                "artifact": artifact_path.name,
+                "artifact_sha256": artifact_hash,
+                "registered_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "training_data_sha256": data_hashes,
+                "metrics": metrics,
+            }
+        )
+
+    temporary_path = registry_path.with_suffix(registry_path.suffix + ".tmp")
+    temporary_path.write_text(json.dumps(registry, indent=2) + "\n", encoding="utf-8")
+    temporary_path.replace(registry_path)
+    return version
+
+
+def register_existing_models() -> dict[str, str]:
+    eta_path = MODELS_DIR / "eta_model.joblib"
+    demand_path = MODELS_DIR / "demand_model.joblib"
+    eta_artifact = joblib.load(eta_path)
+    demand_artifact = joblib.load(demand_path)
+    return {
+        "eta": register_model_version(
+            "eta",
+            eta_path,
+            [RAW_DIR / "order_event.csv", RAW_DIR / "stores_reference.csv"],
+            {"mae_sec": float(eta_artifact["mae_sec"]), "r2": float(eta_artifact["r2"])},
+        ),
+        "demand": register_model_version(
+            "demand",
+            demand_path,
+            [
+                RAW_DIR / "order_event.csv",
+                RAW_DIR / "order_items.csv",
+                RAW_DIR / "product_catalogue.csv",
+            ],
+            {"mae_units": float(demand_artifact["mae_units"])},
+        ),
+    }
 
 
 def train_eta_model() -> dict:
@@ -92,9 +163,16 @@ def train_eta_model() -> dict:
         "mae_sec": round(mae, 2),
         "r2": round(r2, 4),
     }
-    joblib.dump(artifact, MODELS_DIR / "eta_model.joblib")
+    artifact_path = MODELS_DIR / "eta_model.joblib"
+    joblib.dump(artifact, artifact_path)
+    version = register_model_version(
+        "eta",
+        artifact_path,
+        [RAW_DIR / "order_event.csv", RAW_DIR / "stores_reference.csv"],
+        {"mae_sec": round(mae, 2), "r2": round(r2, 4)},
+    )
     logger.info("Trained ETA model: MAE=%.2fs, R2=%.4f", mae, r2)
-    return {"mae_sec": round(mae, 2), "r2": round(r2, 4)}
+    return {"version": version, "mae_sec": round(mae, 2), "r2": round(r2, 4)}
 
 
 def train_demand_model() -> dict:
@@ -173,9 +251,20 @@ def train_demand_model() -> dict:
         "store_scale": {str(k): float(v / 5000.0) for k, v in store_vel.items()},
         "mae_units": round(mae, 3),
     }
-    joblib.dump(artifact, MODELS_DIR / "demand_model.joblib")
+    artifact_path = MODELS_DIR / "demand_model.joblib"
+    joblib.dump(artifact, artifact_path)
+    version = register_model_version(
+        "demand",
+        artifact_path,
+        [
+            RAW_DIR / "order_event.csv",
+            RAW_DIR / "order_items.csv",
+            RAW_DIR / "product_catalogue.csv",
+        ],
+        {"mae_units": round(mae, 3)},
+    )
     logger.info("Trained 4h Demand model: MAE=%.3f units", mae)
-    return {"mae_units": round(mae, 3)}
+    return {"version": version, "mae_units": round(mae, 3)}
 
 
 def build_basket_recommendations(redis_url: str = REDIS_URL) -> dict:
@@ -261,6 +350,17 @@ def build_basket_recommendations(redis_url: str = REDIS_URL) -> dict:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Train or register QuickCart AI models")
+    parser.add_argument(
+        "--register-existing",
+        action="store_true",
+        help="Version the existing model artifacts without retraining or replacing them",
+    )
+    args = parser.parse_args()
+    if args.register_existing:
+        print(json.dumps({"registered": register_existing_models()}, indent=2))
+        return
+
     eta_m = train_eta_model()
     dem_m = train_demand_model()
     rec_m = build_basket_recommendations()

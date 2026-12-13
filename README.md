@@ -243,6 +243,14 @@ The assignment targets are 5,000 combined events/s for 10 minutes, end-to-end p9
 
 Open `http://localhost:8000`, choose **Saarthi Beacon**, enter the team beacon key, and select **Connect and send**. QuickCart sends one live metrics payload immediately and then every 10 seconds until you select **Stop sending**. The payload fields match the Saarthi beacon format (`sim_eps`, `kafka_eps`, `partitions`, `stream_eps`, `lag`, `hot_writes_ps`, `ai_scored_ps`, latency percentiles, WebSocket clients, Gold rows, data checks, and totals).
 
-The beacon key is held in the running API process memory only. It is not saved to the browser or a project file and is cleared when the API restarts. The Supabase publishable `apikey` is sent as the request header; the entered team beacon key is sent in the JSON `key` field. Redis write rate is an estimate based on queued pipeline commands and stock adjustment calls. Kafka partitions are read from broker metadata.
+The beacon key is held in the running API process memory only. It is not saved to the browser or a project file and is cleared when the API restarts. The Supabase publishable `apikey` is sent as the request header; the entered team beacon key is sent in the JSON `key` field. Redis write rate is an estimate based on queued pipeline commands and stock adjustment calls. Kafka partitions are read from broker metadata, and `kafka_eps` is measured from broker log-end offset changes across the event topics with a five-second sampling interval. It reports zero during the initial sampling warm-up or if no broker sample is available.
 
 Stop sending from the page when you are finished. The standard service start commands are in Section 5.
+
+## Model versions
+
+`backend.train_models` records each trained ETA and demand artifact in `models/model_registry.json` with an immutable artifact SHA-256 version, hashes of its raw training inputs, registration time, and evaluation metrics. Register the supplied artifacts without retraining or replacing them with:
+
+```powershell
+python -m backend.train_models --register-existing
+```
